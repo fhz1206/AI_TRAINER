@@ -405,7 +405,10 @@ button:active {
     cursor: pointer;
     max-width: 100%;
     width: 100%;
-    height: auto;
+    /* 钉死显示高度：切断"绘制缓冲放大→显示跟随放大"的正反馈 */
+    height: 400px;
+    aspect-ratio: unset;
+    object-fit: fill;
 }
 
 .canvas-container {
@@ -606,6 +609,11 @@ button:active {
     box-shadow: var(--shadow);
     max-width: 100%;
     width: 100%;
+    /* 显示尺寸必须钉死：JS 会把绘制缓冲放大 dpr 倍，
+       若高度由内容(auto)决定会形成"缓冲↑→显示↑→再放大"的正反馈 */
+    height: 350px;
+    aspect-ratio: unset;
+    object-fit: fill;
     height: auto;
 }
 
@@ -656,6 +664,9 @@ button:active {
     box-shadow: var(--shadow);
     max-width: 100%;
     width: 100%;
+    height: 400px;
+    aspect-ratio: unset;
+    object-fit: fill;
     height: auto;
 }
 

@@ -222,7 +222,7 @@ function initEmbeddingDemo() {
 
     function resizeCanvas() {
         const rect = embeddingCanvas.getBoundingClientRect();
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);   // 上限防高倍屏放大反馈
         const w = rect.width || 700;
         const h = rect.height || 400;
         embeddingCanvas.width = w * dpr;
@@ -454,7 +454,7 @@ function initGradientDemo() {
 
     function setupCanvas() {
         const rect = canvas.getBoundingClientRect();
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);   // 上限防高倍屏放大反馈
         const w = Math.round(rect.width || 700);
         const h = Math.round(rect.height || 400);
         const pw = w * dpr, ph = h * dpr;
@@ -702,7 +702,7 @@ function initLossDemo() {
 
     function setupCanvas() {
         const rect = canvas.getBoundingClientRect();
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);   // 上限防高倍屏放大反馈
         const w = Math.round(rect.width || 700), h = Math.round(rect.height || 350);
         const pw = w * dpr, ph = h * dpr;
         // 仅在像素尺寸真正变化时才重建画布位图（每帧重设是此前的性能热点）
