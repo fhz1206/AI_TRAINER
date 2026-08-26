@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="{{ url_for('static', filename='icon.ico') }}">
+    <link rel="icon" href="{{ url_for('static', filename='icon.ico') }}?v=1.2.1">
     <title>管理员面板</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=1.2.1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=1.2.1">
 </head>
 <body>
     <canvas id="particles-canvas"></canvas>
@@ -341,7 +341,7 @@
     <script>
         window.__PAGE__ = { userId: parseInt('{{ session["user_id"] }}', 10) || null };
     </script>
-    <script src="{{ url_for('static', filename='js/admin.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/particles.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/admin.js') }}?v=1.2.1" defer></script>
+<script src="{{ url_for('static', filename='js/particles.js') }}?v=1.2.1"></script>
 </body>
 </html>

@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="{{ url_for('static', filename='icon.ico') }}">
+    <link rel="icon" href="{{ url_for('static', filename='icon.ico') }}?v=1.2.1">
     <title>登录 - 训练平台</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}?v=1.2.1">
 </head>
 <body>
     <canvas id="particles-canvas"></canvas>
@@ -69,7 +69,7 @@
     <script>
         window.__PAGE__ = { defaultTab: '{{ default_tab }}' };
     </script>
-    <script src="{{ url_for('static', filename='js/login.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/particles.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/login.js') }}?v=1.2.1" defer></script>
+<script src="{{ url_for('static', filename='js/particles.js') }}?v=1.2.1"></script>
 </body>
 </html>
