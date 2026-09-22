@@ -22,6 +22,7 @@
                onclick="event.preventDefault();fetch('/logout',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'}}).then(r=>r.json()).then(d=>{if(d.status==='success')window.location.href='/login'}).catch(()=>window.location.href='/login')">
                 🚪 退出
             </a>
+        </div>
     </nav>
 
     <!-- 左侧边栏：学习指南标题 + 简介 + 章节导航（原主区顶部内容） -->
@@ -197,9 +198,9 @@
                         <div class="flow-arrow">→</div>
                         <div class="flow-step">
                             <div>📤 输出结果</div>
+                        </div>
                         <!-- 全局数据小球：沿整条流水线穿行 -->
                         <div class="flow-data" id="pipelineBall"></div>
-                        </div>
                     </div>
                     <p class="tip-text">💡 悬停在各模块上可查看详细功能说明</p>
                 </div>

@@ -642,6 +642,8 @@ function initGradientDemo() {
 
     // 按回车重置
     document.addEventListener('keydown', (e) => {
+        const tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
         if (e.key === 'r' || e.key === 'R') resetGradient();
     });
 
@@ -802,7 +804,7 @@ function initLossDemo() {
         if (lossHistory.length > 0) {
             const lastLoss = lossHistory[lossHistory.length - 1];
             const x = pad.left + ((lossHistory.length - 1) / maxEpochs) * chartW;
-            const y = pad.top + (1 - lastLoss / 5) * chartH;
+            const y = pad.top + (1 - lastLoss / yMax) * chartH;
             ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2);
             ctx.fillStyle = '#fff'; ctx.fill();
             ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2);
