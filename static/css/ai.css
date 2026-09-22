@@ -597,9 +597,6 @@ button:active {
     92%  { opacity: 1; transform: scale(1.05); }
     100% { left: 94%; opacity: 0; transform: scale(.6); }
 }
-    50% { opacity: 0.8; transform: scale(1.3); }
-    100% { left: 85%; opacity: 0; transform: scale(0.5); }
-}
 
 /* ==================== 损失率与困惑度画布 ==================== */
 #lossCanvas {
