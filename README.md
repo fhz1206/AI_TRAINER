@@ -9,48 +9,19 @@
 > 基于 Flask + PyTorch 的深度学习训练与测试平台：覆盖 **CNN / ViT 图像分类、扩散图像生成与编辑、Decoder-only 文本生成（LLM）、多模态图文单流** 六类模型的全流程训练、管理与测试。注意力机制（full / flash / linear）像搭积木一样在 Web 端自由切换，训练产物统一导出为 **Safetensors 标准包**（权重 + config.json + 分词器文件 + LICENSE）。
 
 > [!WARNING]
-> **⚠️ 自 v1.2.1 版本开始，将不再支持旧的 `.pth` 模型文件！**
-> 平台已全面切换为 **Safetensors** 单一格式：模型权重统一为 `model.safetensors` +
+> **⚠️ 仅支持 Safetensors 模型格式（不支持旧的 `.pth` 模型文件）**
+> 平台使用 **Safetensors** 单一格式：模型权重统一为 `model.safetensors` +
 > `config.json` 旁车元数据，词表统一为 `*_token2char.json`；模型列表、下载导出与
-> 测试加载均只识别 `.safetensors`。如仍有历史 `.pth` 模型文件，请先在 v1.2.1 之前的
-> 版本中迁移或重新训练后再升级。
+> 测试加载均只识别 `.safetensors`。如手头有旧的 `.pth` 模型文件，请先转换或重新训练。
 
 > 用户和管理员的使用说明请查看使用说明查找表
 
 > **生态联动**：[CodeMate](https://gitcode.com/fhz1206/CodeMate) <img src="CodeMate-logo.png" width="18"/> × [CostCut-Infer](https://gitcode.com/fhz1206/CostCut-Infer) <img src="CostCut-Infer-logo.png" width="72"/>
 ---
 # 使用说明查找表
-| 用户使用说明 | 管理员使用说明 |
-|------|------|
-| [docs/DirectionsUser.md](docs/DirectionsUser.md) | [docs/DirectionsAdmin.md](docs/DirectionsAdmin.md) |
----
-
-# 更新日志
-
-## v1.2.1 当前版本亮点
-- **新增语言分类模型**：字符级 Transformer 双向编码器，按类别文件夹组织数据即可训练；
-  LLM 上传数据放宽为同级散放 txt 或按文件夹组织均可
-- **混合注意力积木搭建器**：LLM 训练页 Scratch 式拖拽"full/flash/linear"积木，
-  逐层装配注意力；层数不足自动循环已搭序列、超出自动截断并提醒，支持首尾特殊层设置；
-  **ViT 同样支持**统一注意力与拖拽式逐层混合注意力
-- **扩散模型 DDIM 快速采样**：生成/编辑支持指定步数的 DDIM 确定性采样（训练页可选轻量子类型）
-- **模型架构积木化**：新增 ViT 图像分类、扩散图像生成/编辑、多模态图文单流；
-  注意力机制 full / flash(默认) / linear 在 Web 端像搭积木一样切换；MoE 修复广播 bug
-- **AI 学习页**：新增 16+ 可视化章节（梯度下降二次函数演示、激活函数曲线、
-  卷积扫描动画、温度采样等），侧边栏导航布局
-- **标准模型导出包**：所有模型一键下载 Safetensors 标准结构
-  （model.safetensors + config.json + vocab.json / merges.txt + 多模态视觉编码器权重 + LICENSE）
-- **测试页全覆盖**：七类模型（含手部检测）均可选模型 → 自动填充本地模板 → 一键运行测试
-- **资源占用上限**：默认取系统一半资源（CPU 线程 / 内存），超限拒绝新训练，管理端可调
-- **存储治理**：轮转日志（单文件 5MB×5）、管理员自动/手动清理过期文件与日志；
-  行为日志存储上限可调（默认 1000 条、-1 无上限，新增一条自动删除最旧一条），
-  日志查询分页返回 + 索引优化，防止大结果撑爆内存
-- **性能优化**：移除训练人工延时、DataLoader 多进程化（受限环境自动回退单进程）
-- **CI/CD**：`.gitcode/workflows` 流水线自动执行全量编译检查与六类训练 E2E 回归
-
-## 历史
-- v1.1.0 队列管理系统与带宽限制系统
-- v1.0.1 大量体验修复（进度保持、分词、admin 页面等）
+| 用户使用说明 | 管理员使用说明 | 代码助手配置 |
+|------|------|------|
+| [docs/DirectionsUser.md](docs/DirectionsUser.md) | [docs/DirectionsAdmin.md](docs/DirectionsAdmin.md) | [docs/CODE_ASSISTANT.md](docs/CODE_ASSISTANT.md) |
 ---
 
 ## 技术栈
@@ -83,6 +54,8 @@ Windows_ITPP/
 ├── model_io.py             # 模型存取统一入口（safetensors + 元数据旁车）
 ├── state.py                # 训练任务状态（内存）
 ├── cleanup.py              # 存储清理机制
+├── safe_zip.py             # ZIP 安全解压（防路径穿越 / 压缩炸弹）
+├── ai_assistant.py         # 代码助手（OpenAI 兼容 + 强制流式 / Agent / 多模态 / Token 统计）
 ├── resource_limits.py      # 资源占用上限（默认系统一半）
 ├── requirements.txt        # Python 依赖
 ├── test_templates/         # 测试页本地示例代码（image/text/diffusion/multimodal 等）
@@ -112,12 +85,15 @@ Windows_ITPP/
 │   ├── test.py             # 测试 API
 │   ├── profile.py          # 账号主页 API
 │   ├── admin.py            # 管理员面板 API
+│   ├── assistant.py        # 代码助手 API（/api/assistant/*）
 │   └── utils.py            # 公共工具
 ├── static/
 │   ├── css/style.css       # 全局样式
 │   ├── css/ai.css          # 学习页样式
 │   ├── js/main.js          # 训练页逻辑
 │   ├── js/ai.js            # 学习页逻辑
+│   ├── js/editor-enhance.js     # 测试页编辑器增强（撤销/查找/缩进/注释等）
+│   ├── js/assistant-widget.js   # AI 助手通用组件（训练页/测试页共用）
 │   └── tokenizer_bpe.json  # BPE 分词模型（精简版）
 ├── templates/
 │   ├── homepage.html       # 首页（公开）
@@ -130,6 +106,7 @@ Windows_ITPP/
 ├── docs/
 │   ├── DirectionsUser.md   # 用户使用说明
 │   ├── DirectionsAdmin.md  # 管理员使用说明
+│   ├── CODE_ASSISTANT.md   # 代码助手配置说明
 │   └── EXTENSION_DEV.md    # 扩展开发指南（CodeMate 联动）
 ├── uploads/                # 训练数据（运行时生成，不入库）
 ├── models/                 # 模型文件产物（运行时生成，不入库；代码包见上）

@@ -11,15 +11,27 @@ from config import Config
 from state import training_tasks
 from blueprints.utils import login_required
 from database import add_activity_log
+from safe_zip import safe_extractall, ZipSafetyError
 # -------------------------- 依赖部分（原有依赖完全保留，新增MediaPipe相关） --------------------------
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout, redirect_stderr
 import io
 import base64
-import cv2
-import numpy as np
-import mediapipe as mp
+# 可选依赖做软导入：缺少 mediapipe（或 cv2）时其他测试框架仍可用，
+# 仅手部检测（head_mode）在运行时报出明确的环境提示。
+try:
+    import cv2
+except ImportError:  # pragma: no cover - 取决于运行环境
+    cv2 = None
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover
+    np = None
+try:
+    import mediapipe as mp
+except ImportError:  # pragma: no cover
+    mp = None
 # -----------------------------------------------------------------------------------
 test_bp = Blueprint('test', __name__)
 # -------------------------- 全局变量（原有线程池保留，新增手部检测缓存） --------------------------
@@ -149,9 +161,14 @@ def upload_test_data():
                 extract_path = f"{extract_path}_{int(time())}_{randint(100, 999)}"
         os.makedirs(extract_path, exist_ok=True)
         try:
-            with zipfile.ZipFile(save_path, 'r') as zf:
-                zf.extractall(extract_path)
+            safe_extractall(save_path, extract_path)
             os.remove(save_path)
+        except ZipSafetyError as e:
+            if os.path.exists(extract_path):
+                shutil.rmtree(extract_path, ignore_errors=True)
+            if os.path.exists(save_path):
+                os.remove(save_path)
+            return jsonify({'status': 'error', 'message': f'ZIP 内容不安全: {e}'}), 400
         except Exception as e:
             if os.path.exists(extract_path):
                 shutil.rmtree(extract_path, ignore_errors=True)
@@ -220,11 +237,22 @@ def run_test():
                             'message': '分类测试请先上传测试数据集'})
     # 模型校验（head_mode下跳过，使用内置模型）
     if framework != 'head_mode':
-        model_path = f'models/{user_id}/{model_name}'
-        if not os.path.exists(model_path):
+        # 文件名只允许单层文件名（此前直接拼接导致 ../ 可读他人模型目录）
+        model_name = os.path.basename(str(model_name or ''))
+        model_path = os.path.join('models', str(user_id), model_name)
+        if not model_name or not os.path.exists(model_path):
             return jsonify({'status': 'error', 'message': '模型文件不存在，请检查模型是否已被删除'})
     else:
         model_path = "内置手部检测模型"
+    # 测试数据路径校验：只允许访问当前用户自己的 test_data 目录（防任意文件读取）
+    if test_data_path:
+        base_dir = os.path.abspath(Config.TEST_DATA_FOLDER)
+        user_dir = os.path.join(base_dir, str(user_id))
+        abs_path = os.path.abspath(test_data_path)
+        if not (abs_path == user_dir or abs_path.startswith(user_dir + os.sep)):
+            return jsonify({'status': 'error', 'message': '非法的测试数据路径'}), 400
+        if not os.path.exists(abs_path):
+            return jsonify({'status': 'error', 'message': '测试数据不存在，请重新上传'}), 404
     # 原有语法校验逻辑完全保留
     try:
         ast.parse(test_code)
@@ -240,6 +268,11 @@ def run_test():
             'error': error_msg
         })
     # 构造注入变量（原通用依赖保留，新增MediaPipe相关注入，解决导入冲突）
+    # 依赖可用性检查：缺库时给出明确提示而不是让 exec 里抛 NameError
+    if cv2 is None or np is None:
+        return jsonify({'status': 'error', 'message': '缺少依赖 opencv-python / numpy，请先安装后重试'}), 500
+    if framework == 'head_mode' and mp is None:
+        return jsonify({'status': 'error', 'message': '手部检测需要 mediapipe，请先安装 mediapipe 后重试'}), 500
     inject_vars = {
         'model_path': model_path,
         'test_data_path': test_data_path if test_data_path else "",

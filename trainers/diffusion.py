@@ -72,6 +72,7 @@ def train_diffusion(user_id, task_id, model_params, train_params, training_tasks
     try:
         print(f"\n========== 🎨 扩散图像生成训练开始 task_id={task_id} ==========")
         training_tasks[task_id] = {
+            'user_id': str(user_id),
             'status': 'running', 'progress': 0, 'loss': None,
             'accuracy': None, 'message': '🔄 初始化训练线程...'
         }
@@ -149,6 +150,7 @@ def train_diffusion_edit(user_id, task_id, model_params, train_params, training_
     try:
         print(f"\n========== 🖌️ 扩散图像编辑训练开始 task_id={task_id} ==========")
         training_tasks[task_id] = {
+            'user_id': str(user_id),
             'status': 'running', 'progress': 0, 'loss': None,
             'accuracy': None, 'message': '🔄 初始化训练线程...'
         }

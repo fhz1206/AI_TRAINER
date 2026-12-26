@@ -67,6 +67,7 @@ def train_image_classification(model_key, user_id, task_id,
         print(f"训练参数: {train_params}")
 
         training_tasks[task_id] = {
+            'user_id': str(user_id),
             'status': 'running', 'progress': 0, 'loss': None,
             'accuracy': None, 'message': '🔄 初始化训练线程...'
         }

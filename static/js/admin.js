@@ -13,6 +13,8 @@
             if (tab === 'device') loadDeviceStatus();
             if (tab === 'queue') loadQueue();
             if (tab === 'bandwidth') loadBandwidth();
+            if (tab === 'assistant') loadAssistant();
+            if (tab === 'usage') loadUsage();
         }
 
         // 加载用户列表
@@ -705,3 +707,267 @@
         }
 
         setInterval(loadBandwidth, 3000);
+
+        // ==================== 代码助手设置 ====================
+        let assistantCfg = null;
+        const ai$ = (id) => document.getElementById(id);
+
+        function fmtTok(n) {
+            n = Number(n) || 0;
+            if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+            if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+            if (n >= 1e4) return (n / 1e3).toFixed(1) + 'K';
+            return String(n);
+        }
+
+        function fmtK(tokens) {
+            tokens = Number(tokens) || 0;
+            if (!tokens) return '—';
+            if (tokens >= 1048576 && tokens % 1048576 === 0) return (tokens / 1048576) + 'M';
+            const k = tokens / 1024;
+            return (Math.round(k * 10) / 10) + 'K';
+        }
+
+        // 上下文长度：tokens <-> 数字 + 单位下拉框
+        function setContextInput(tokens) {
+            tokens = Number(tokens) || 32768;
+            const unit = (tokens >= 1048576 && tokens % 1048576 === 0) ? 1048576 : 1024;
+            ai$('aiContextUnit').value = String(unit);
+            let val = tokens / unit;
+            if (unit === 1024) val = Math.round(val * 100) / 100;
+            ai$('aiContextInput').value = val;
+        }
+
+        function getContextTokens() {
+            const val = parseFloat(ai$('aiContextInput').value);
+            const unit = parseInt(ai$('aiContextUnit').value, 10) || 1024;
+            if (!isFinite(val) || val <= 0) return 32768;
+            return Math.max(1024, Math.round(val * unit));
+        }
+
+        function updateAiPreview() {
+            const el = ai$('aiConfigPreview');
+            if (!el) return;
+            const ctx = getContextTokens();
+            const maxOutK = parseFloat(ai$('aiMaxOutInput').value);
+            const maxOut = isFinite(maxOutK) && maxOutK > 0 ? Math.round(maxOutK * 1024) : 2048;
+            el.innerHTML = `流式: 强制开启<br>上下文: <b>${ctx} tokens（${fmtK(ctx)}）</b><br>最大输出: <b>${maxOut} tokens（${fmtK(maxOut)}）</b>`;
+        }
+
+        function updateAssistantKeyPlaceholder() {
+            const keyEl = ai$('aiKeyInput');
+            if (!keyEl) return;
+            keyEl.value = '';
+            keyEl.placeholder = assistantCfg && assistantCfg.has_api_key
+                ? ('已配置（' + (assistantCfg.api_key || '****') + '），留空 = 不修改')
+                : '填写你的 API Key（本地/内网服务可留空）';
+        }
+
+        async function loadAssistant() {
+            try {
+                const res = await fetch('/admin/api/assistant');
+                const data = await res.json();
+                if (data.status !== 'success') { showToast('❌ 加载代码助手配置失败', 'error'); return; }
+                assistantCfg = data.assistant || {};
+                ai$('aiEnabledInput').checked = !!assistantCfg.enabled;
+                ai$('aiAgentInput').checked = !!assistantCfg.agent_mode;
+                ai$('aiMultimodalInput').checked = !!assistantCfg.multimodal;
+                ai$('aiBaseInput').value = assistantCfg.base_url || '';
+                ai$('aiModelInput').value = assistantCfg.model || '';
+                ai$('aiSystemPromptInput').value = assistantCfg.system_prompt || '';
+                ai$('aiMaxOutInput').value = Math.round(((assistantCfg.max_tokens || 2048) / 1024) * 100) / 100;
+                ai$('aiTimeoutInput').value = assistantCfg.timeout || 120;
+                setContextInput(assistantCfg.context_length || 32768);
+                updateAssistantKeyPlaceholder();
+                updateAiPreview();
+                renderAssistantStatus();
+            } catch (e) { showToast('❌ 加载失败：' + e.message, 'error'); }
+        }
+
+        function renderAssistantStatus(msg, kind) {
+            const el = ai$('assistantStatus');
+            if (!el) return;
+            const c = assistantCfg || {};
+            const stateTxt = c.enabled ? '✅ 已启用' : '⛔ 已关闭';
+            const usable = c.configured ? '可用' : '不可用（关闭 / 缺 API 地址或模型 / 缺 Key）';
+            let html = `<div>当前状态：<b>${stateTxt}</b> · 助手${usable}</div>`
+                + `<div>生效配置：base=${c.base_url || '（空）'} ｜ model=${c.model || '（空）'} ｜ key=${c.api_key || '未配置'}`
+                + ` ｜ 流式=强制开启</div>`
+                + `<div>上下文=${fmtK(c.context_length)}（${c.context_length || 0} tokens） ｜ 最大输出=${fmtK(c.max_tokens)}（${c.max_tokens || 0} tokens）`
+                + ` ｜ Agent 模式=${c.agent_mode ? '开' : '关'} ｜ 多模态=${c.multimodal ? '开' : '关'}`
+                + ` ｜ 自定义系统提示词=${c.has_system_prompt ? '已设置' : '未设置'}</div>`;
+            if (msg) html += `<div style="color:${kind === 'error' ? '#ef4444' : '#22c55e'};margin-top:6px;">${msg}</div>`;
+            el.innerHTML = html;
+        }
+
+        async function saveAssistantConfig() {
+            const payload = {
+                enabled: ai$('aiEnabledInput').checked,
+                base_url: ai$('aiBaseInput').value.trim(),
+                model: ai$('aiModelInput').value.trim(),
+                system_prompt: ai$('aiSystemPromptInput').value,
+                agent_mode: ai$('aiAgentInput').checked,
+                multimodal: ai$('aiMultimodalInput').checked,
+                context_length: getContextTokens(),
+                max_tokens: Math.max(64, Math.round((parseFloat(ai$('aiMaxOutInput').value) || 2) * 1024)),
+                timeout: parseFloat(ai$('aiTimeoutInput').value) || 120
+            };
+            const keyVal = ai$('aiKeyInput').value.trim();
+            if (keyVal) payload.api_key = keyVal;   // 空 = 不改
+            try {
+                const res = await fetch('/admin/api/assistant/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    assistantCfg = data.assistant || {};
+                    ai$('aiEnabledInput').checked = !!assistantCfg.enabled;
+                    ai$('aiAgentInput').checked = !!assistantCfg.agent_mode;
+                    ai$('aiMultimodalInput').checked = !!assistantCfg.multimodal;
+                    ai$('aiMaxOutInput').value = Math.round(((assistantCfg.max_tokens || 2048) / 1024) * 100) / 100;
+                    setContextInput(assistantCfg.context_length || 32768);
+                    updateAssistantKeyPlaceholder();
+                    updateAiPreview();
+                    renderAssistantStatus('✅ 已保存', 'success');
+                    showToast('✅ 代码助手配置已保存', 'success');
+                } else {
+                    renderAssistantStatus('❌ ' + (data.message || '保存失败'), 'error');
+                    showToast('❌ ' + (data.message || '保存失败'), 'error');
+                }
+            } catch (e) { showToast('❌ 保存失败：' + e.message, 'error'); }
+        }
+
+        async function testAssistant() {
+            renderAssistantStatus('⏳ 正在测试连通性（流式）…');
+            try {
+                const res = await fetch('/admin/api/assistant/test', { method: 'POST' });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    renderAssistantStatus('✅ ' + (data.message || '连通正常') + (data.reply ? '（回复：' + data.reply + '）' : ''), 'success');
+                    showToast('✅ 连通正常', 'success');
+                } else {
+                    renderAssistantStatus('❌ ' + (data.message || '连接失败'), 'error');
+                    showToast('❌ ' + (data.message || '连接失败'), 'error');
+                }
+            } catch (e) { renderAssistantStatus('❌ 测试失败：' + e.message, 'error'); }
+        }
+
+        async function clearAssistantKey() {
+            if (!confirm('确定清空当前保存的 API Key 吗？（清空后远程服务将不可用）')) return;
+            try {
+                const res = await fetch('/admin/api/assistant/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ api_key: '' })
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    assistantCfg = data.assistant || assistantCfg;
+                    await loadAssistant();
+                    showToast('🗑 Key 已清除', 'success');
+                } else { showToast('❌ ' + (data.message || '失败'), 'error'); }
+            } catch (e) { showToast('❌ ' + e.message, 'error'); }
+        }
+
+        // 管理员改设置时实时刷新「当前生效预览」
+        ['aiContextInput', 'aiContextUnit', 'aiMaxOutInput'].forEach(function (id) {
+            document.addEventListener('input', function (e) {
+                if (e.target && e.target.id === id) updateAiPreview();
+            });
+            document.addEventListener('change', function (e) {
+                if (e.target && e.target.id === id) updateAiPreview();
+            });
+        });
+
+        // ==================== Token 消耗面板 ====================
+        function fmtDuration(ms) {
+            ms = Number(ms) || 0;
+            if (ms >= 1000) return (ms / 1000).toFixed(2) + 's';
+            return ms + 'ms';
+        }
+
+        function fmtTime(ts) {
+            if (!ts) return '—';
+            const d = new Date(ts * 1000);
+            const p = (n) => String(n).padStart(2, '0');
+            return `${d.getMonth() + 1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+        }
+
+        function escHtml(s) {
+            return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[c]));
+        }
+
+        async function loadUsage() {
+            const tbody = ai$('usageTableBody');
+            if (!tbody) return;
+            try {
+                const res = await fetch('/admin/api/assistant/usage?limit=50');
+                const data = await res.json();
+                if (data.status !== 'success') { showToast('❌ 加载 Token 消耗失败', 'error'); return; }
+                renderUsage(data);
+            } catch (e) {
+                tbody.innerHTML = '<tr><td colspan="10" class="empty-state">❌ 加载失败：' + escHtml(e.message) + '</td></tr>';
+            }
+        }
+
+        function renderUsage(data) {
+            const t = data.totals || {};
+            const setNum = (id, v) => { const el = ai$(id); if (el) el.textContent = v; };
+            setNum('usageRequests', (t.requests || 0) + (t.error_requests ? '（失败 ' + t.error_requests + '）' : ''));
+            setNum('usageTotalTokens', fmtTok(t.total_tokens || 0));
+            setNum('usagePromptTokens', fmtTok(t.prompt_tokens || 0));
+            setNum('usageCompletionTokens', fmtTok(t.completion_tokens || 0));
+            setNum('usageAvgTtft', t.avg_ttft_ms ? Math.round(t.avg_ttft_ms) : '0');
+            setNum('usageAvgTps', t.avg_tokens_per_second || 0);
+
+            const tbody = ai$('usageTableBody');
+            const rows = data.records || [];
+            if (!rows.length) {
+                tbody.innerHTML = '<tr><td colspan="10" class="empty-state">暂无记录（用户使用 AI 助手后这里会出现消耗数据）</td></tr>';
+            } else {
+                tbody.innerHTML = rows.map((r) => {
+                    const feats = [];
+                    if (r.agent_mode) feats.push('Agent' + (r.agent_steps ? '×' + r.agent_steps : ''));
+                    if (r.multimodal) feats.push('多模态');
+                    if (r.truncated) feats.push('已截断');
+                    const okTxt = r.ok === false
+                        ? '<span style="color:#ef4444;" title="' + escHtml(r.error || '') + '">❌ 失败</span>'
+                        : '<span style="color:#22c55e;">✅ 成功</span>';
+                    return `<tr title="${escHtml(r.error || '')}">
+                        <td>${fmtTime(r.ts)}</td>
+                        <td>${escHtml(r.user_id || '—')}</td>
+                        <td>${escHtml(r.page || '')} / ${escHtml(r.action || '')}</td>
+                        <td title="${escHtml(r.model || '')}">${escHtml(r.model || '—')}</td>
+                        <td>${r.prompt_tokens || 0} / ${r.completion_tokens || 0} / <b>${r.total_tokens || 0}</b></td>
+                        <td>${r.ttft_ms || 0} ms</td>
+                        <td>${fmtDuration(r.duration_ms)}</td>
+                        <td>${r.tokens_per_second || 0} tok/s</td>
+                        <td>${feats.join(' · ') || '—'}</td>
+                        <td>${okTxt}</td>
+                    </tr>`;
+                }).join('');
+            }
+            const sum = ai$('usageSummary');
+            if (sum) {
+                sum.innerHTML = `累计成功 ${t.ok_requests || 0} 次 / 失败 ${t.error_requests || 0} 次`
+                    + ` · 平均耗时 ${Math.round(t.avg_duration_ms || 0)} ms`
+                    + ` · Agent 请求 ${t.agent_requests || 0} 次 · 多模态请求 ${t.multimodal_requests || 0} 次`
+                    + ` · 截断 ${t.truncated_requests || 0} 次（明细最多保留最近 200 条）`;
+            }
+        }
+
+        async function resetUsage() {
+            if (!confirm('确定清空 Token 消耗统计与明细吗？此操作不可恢复。')) return;
+            try {
+                const res = await fetch('/admin/api/assistant/usage/reset', { method: 'POST' });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    renderUsage(data);
+                    showToast('🗑 已清空 Token 消耗统计', 'success');
+                } else { showToast('❌ ' + (data.message || '清空失败'), 'error'); }
+            } catch (e) { showToast('❌ ' + e.message, 'error'); }
+        }

@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="{{ url_for('static', filename='icon.ico') }}?v=1.2.1">
+    <link rel="icon" href="{{ url_for('static', filename='icon.ico') }}?v=1.3.0">
     <title>管理员面板</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=1.2.1">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=1.2.1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=1.3.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=1.3.0">
 </head>
 <body>
     <canvas id="particles-canvas"></canvas>
@@ -30,6 +30,8 @@
             <button onclick="switchTab('device')">🖥️ 设备状态</button>
             <button onclick="switchTab('queue')">📋 训练队列</button>
             <button onclick="switchTab('bandwidth')">🌐 带宽管理</button>
+            <button onclick="switchTab('assistant')">🤖 代码助手</button>
+            <button onclick="switchTab('usage')">📊 Token 消耗</button>
         </div>
 
         <!-- 用户管理 -->
@@ -266,6 +268,139 @@
             </table></div>
         </div>
 
+
+        <!-- 代码助手（训练页 + 测试页共用） -->
+        <div class="tab-content" id="tabAssistant">
+            <div class="card" style="margin:0 0 16px;">
+                <div class="card-header"><span class="icon">🤖</span><h3>代码助手（AI 帮写代码）</h3></div>
+                <div style="padding:0 4px;">
+                    <p style="font-size:13px;color:var(--text-secondary);margin-bottom:14px;line-height:1.7;">
+                        训练页与测试页的「AI 助手」会调用这里配置的 <b>OpenAI 兼容</b> 大模型接口（<b>强制流式输出</b>）。<br>
+                        <b>默认配置全部留空</b>（不内置任何服务商 / 模型 / Key）：未配置时助手自动禁用，不影响训练与测试主流程。<br>
+                        请填写你自己的 API 地址（写到 <code>/v1</code>）、模型名与 API Key，并勾选「启用代码助手」。<br>
+                        本地 / 内网地址（<code>localhost</code>、<code>127.0.0.1</code>、<code>192.168.*</code>）允许不填 Key（例如自建 vLLM / SGLang / Ollama）。
+                    </p>
+                    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin:10px 0;">
+                        <label style="display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text-primary);cursor:pointer;">
+                            <input type="checkbox" id="aiEnabledInput" style="width:16px;height:16px;accent-color:var(--accent);">
+                            <span>启用代码助手</span>
+                        </label>
+                        <label style="display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text-primary);cursor:pointer;">
+                            <input type="checkbox" id="aiAgentInput" style="width:16px;height:16px;accent-color:var(--accent);">
+                            <span>Agent 模式</span>
+                        </label>
+                        <span style="font-size:12px;color:var(--text-muted);">Agent 模式：允许模型调用 check_python_syntax 语法校验工具，最多 3 步</span>
+                        <label style="display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text-primary);cursor:pointer;">
+                            <input type="checkbox" id="aiMultimodalInput" style="width:16px;height:16px;accent-color:var(--accent);">
+                            <span>支持多模态（图片输入）</span>
+                        </label>
+                        <span style="font-size:12px;color:var(--text-muted);">开启后测试页可附图提问（模型需支持 vision）</span>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0;">
+                        <div>
+                            <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">API 地址（base_url，OpenAI 兼容，写到 /v1）</div>
+                            <input type="text" id="aiBaseInput" placeholder="例如 https://your-endpoint.example/v1"
+                                   style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:13px;outline:none;">
+                        </div>
+                        <div>
+                            <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">模型名（Model ID，大小写敏感）</div>
+                            <input type="text" id="aiModelInput" placeholder="例如 your-model-name"
+                                   style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:13px;outline:none;">
+                        </div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:2fr 1fr;gap:12px;margin:10px 0;">
+                        <div>
+                            <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">API Key（只保存在服务端，返回时脱敏；留空 = 不修改）</div>
+                            <input type="password" id="aiKeyInput" placeholder="填写你的 API Key（本地/内网服务可留空）"
+                                   style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:13px;outline:none;">
+                        </div>
+                        <div>
+                            <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">请求超时（秒）</div>
+                            <input type="number" id="aiTimeoutInput" value="120" min="5" max="600"
+                                   style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:13px;outline:none;">
+                        </div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin:10px 0;">
+                        <div>
+                            <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">上下文长度（输入上限，可填 K 或 M）</div>
+                            <div style="display:flex;gap:6px;">
+                                <input type="number" id="aiContextInput" value="32" min="1" step="1"
+                                       style="flex:1;min-width:0;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:13px;outline:none;">
+                                <select id="aiContextUnit" style="padding:8px 6px;background:var(--bg-input);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:13px;outline:none;">
+                                    <option value="1024">K</option>
+                                    <option value="1048576">M</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div>
+                            <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">最大输出（K tokens，如 2 = 2048）</div>
+                            <input type="number" id="aiMaxOutInput" value="2" min="0.1" max="128" step="0.5"
+                                   style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:13px;outline:none;">
+                        </div>
+                        <div>
+                            <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">当前生效预览</div>
+                            <div id="aiConfigPreview" style="padding:8px 10px;font-size:12.5px;color:var(--text-secondary);border:1px dashed var(--border-color);border-radius:6px;">—</div>
+                        </div>
+                    </div>
+                    <div style="margin:10px 0;">
+                        <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">自定义系统提示词（可选，追加在内置系统提示词之后；留空 = 只用内置提示词）</div>
+                        <textarea id="aiSystemPromptInput" rows="3" placeholder="例如：回答尽量简短，给出的代码要兼容 PyTorch 2.x；优先给出可直接粘贴的完整代码。"
+                                  style="width:100%;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border-color);border-radius:6px;color:var(--text-primary);font-size:13px;line-height:1.6;font-family:inherit;resize:vertical;outline:none;"></textarea>
+                    </div>
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0 6px;">
+                        <button class="btn-sm btn-primary-sm" onclick="saveAssistantConfig()">💾 保存</button>
+                        <button class="btn-sm" onclick="testAssistant()">🔌 测试连通性</button>
+                        <button class="btn-sm" onclick="loadAssistant()">🔄 刷新</button>
+                        <span style="flex:1;"></span>
+                        <button class="btn-sm" onclick="clearAssistantKey()" title="清空当前保存的 API Key">🗑 清除 Key</button>
+                    </div>
+                    <div id="assistantStatus" style="font-size:12.5px;color:var(--text-secondary);margin-top:6px;line-height:1.8;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Token 消耗面板 -->
+        <div class="tab-content" id="tabUsage">
+            <div class="stats-row" style="margin-bottom:16px;">
+                <div class="stat-card"><div class="num" id="usageRequests">-</div><div class="label">累计请求</div></div>
+                <div class="stat-card"><div class="num" id="usageTotalTokens">-</div><div class="label">累计 Tokens</div></div>
+                <div class="stat-card"><div class="num" id="usagePromptTokens">-</div><div class="label">输入 Tokens</div></div>
+                <div class="stat-card"><div class="num" id="usageCompletionTokens">-</div><div class="label">输出 Tokens</div></div>
+                <div class="stat-card"><div class="num" id="usageAvgTtft">-</div><div class="label">平均 TTFT (ms)</div></div>
+                <div class="stat-card"><div class="num" id="usageAvgTps">-</div><div class="label">平均速度 (tok/s)</div></div>
+            </div>
+            <div class="card" style="margin:0 0 16px;">
+                <div class="card-header">
+                    <span class="icon">📊</span>
+                    <h3>Token 消耗面板 · 最近请求明细</h3>
+                    <button class="btn-sm" onclick="loadUsage()" style="margin-left:auto;">🔄 刷新</button>
+                    <button class="btn-sm" onclick="resetUsage()" title="清空累计统计与明细">🗑 清空统计</button>
+                </div>
+                <div class="table-wrap" style="margin:0;overflow-x:auto;">
+                    <table style="min-width:1120px;">
+                        <thead>
+                            <tr>
+                                <th style="width:130px;">时间</th>
+                                <th style="width:70px;">用户</th>
+                                <th style="width:120px;">页面 / 动作</th>
+                                <th style="width:150px;">模型</th>
+                                <th style="width:150px;">Tokens（入/出/合）</th>
+                                <th style="width:70px;">TTFT</th>
+                                <th style="width:70px;">耗时</th>
+                                <th style="width:80px;">速度</th>
+                                <th style="width:120px;">特性</th>
+                                <th style="width:80px;">状态</th>
+                            </tr>
+                        </thead>
+                        <tbody id="usageTableBody">
+                            <tr><td colspan="10" class="empty-state">加载中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div id="usageSummary" style="font-size:12.5px;color:var(--text-muted);padding:8px 4px 0;"></div>
+            </div>
+        </div>
+
         <!-- 训练队列 -->
         <div class="tab-content" id="tabQueue">
             <div class="stats-row" style="margin-bottom:16px;">
@@ -341,7 +476,7 @@
     <script>
         window.__PAGE__ = { userId: parseInt('{{ session["user_id"] }}', 10) || null };
     </script>
-    <script src="{{ url_for('static', filename='js/admin.js') }}?v=1.2.1" defer></script>
-<script src="{{ url_for('static', filename='js/particles.js') }}?v=1.2.1"></script>
+    <script src="{{ url_for('static', filename='js/admin.js') }}?v=1.3.0" defer></script>
+<script src="{{ url_for('static', filename='js/particles.js') }}?v=1.3.0"></script>
 </body>
 </html>

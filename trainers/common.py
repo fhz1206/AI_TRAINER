@@ -80,9 +80,11 @@ def maybe_compile(model, tag=''):
 
 
 def fail_task(training_tasks, task_id, e, tb):
-    """统一的失败状态写入"""
+    """统一的失败状态写入（保留任务已有的 user_id / 队列归属信息）"""
     print(f"❌ 训练失败:\n{tb}")
+    prev = training_tasks.get(task_id) or {}
     training_tasks[task_id] = {
+        **({'user_id': prev['user_id']} if prev.get('user_id') else {}),
         'status': 'failed',
         'progress': 0,
         'loss': None,

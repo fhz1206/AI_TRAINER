@@ -2,6 +2,7 @@
 import os
 import platform
 import psutil
+import functools
 from flask import Blueprint, render_template, request, jsonify, session, redirect
 from blueprints.utils import login_required
 from database import is_admin, get_all_users, get_user_by_id
@@ -15,14 +16,16 @@ admin_bp = Blueprint('admin', __name__, url_prefix='/admin')
 
 
 def admin_required(f):
-    """管理员权限装饰器"""
+    """管理员权限装饰器（/api 下未登录返回 401 JSON，避免前端拿到登录页 HTML）"""
+    @functools.wraps(f)
     def wrapper(*args, **kwargs):
         if 'user_id' not in session:
+            if request.path.startswith('/api/') or '/api/' in request.path:
+                return jsonify({'status': 'error', 'message': '未登录或登录已过期'}), 401
             return redirect('/login')
         if not is_admin(session['user_id']):
             return jsonify({'status': 'error', 'message': '权限不足'}), 403
         return f(*args, **kwargs)
-    wrapper.__name__ = f.__name__
     return wrapper
 
 
@@ -405,3 +408,79 @@ def api_cleanup_run():
                      f'手动清理 {",".join(targets)}，释放 {total_freed / 1024 / 1024:.1f} MB')
     return jsonify({'status': 'success', 'detail': detail,
                     'freed_mb': round(total_freed / 1024 / 1024, 2)})
+
+# ==================== 代码助手设置（训练页 / 测试页共用） ====================
+@admin_bp.route('/api/assistant')
+@login_required
+@admin_required
+def api_assistant_get():
+    """读取代码助手配置（api_key 已脱敏）"""
+    import ai_assistant
+    return jsonify({'status': 'success', 'assistant': ai_assistant.status_detail()})
+
+
+@admin_bp.route('/api/assistant/config', methods=['POST'])
+@login_required
+@admin_required
+def api_assistant_config():
+    """修改代码助手配置：开关 / base_url / model / api_key / system_prompt /
+    agent_mode / multimodal / context_length / max_tokens / timeout"""
+    import ai_assistant
+    data = request.json or {}
+    try:
+        cfg = ai_assistant.set_config(
+            enabled=data.get('enabled'),
+            base_url=data.get('base_url'),
+            model=data.get('model'),
+            api_key=data.get('api_key') if 'api_key' in data else None,
+            system_prompt=data.get('system_prompt') if 'system_prompt' in data else None,
+            agent_mode=data.get('agent_mode') if 'agent_mode' in data else None,
+            multimodal=data.get('multimodal') if 'multimodal' in data else None,
+            context_length=data.get('context_length') if 'context_length' in data else None,
+            max_tokens=data.get('max_tokens'),
+            timeout=data.get('timeout'),
+        )
+    except Exception as e:  # noqa: BLE001
+        return jsonify({'status': 'error', 'message': f'保存失败: {e}'}), 400
+
+    state_txt = '开启' if cfg.get('enabled') else '关闭'
+    add_activity_log(session['user_id'], 'admin',
+                     f"更新代码助手配置：{state_txt}，模型 {cfg.get('model') or '（未填）'}")
+    # 返回完整状态（含 configured / 脱敏 key / 新字段），前端可直接渲染
+    return jsonify({'status': 'success', 'assistant': ai_assistant.status_detail()})
+
+
+@admin_bp.route('/api/assistant/test', methods=['POST'])
+@login_required
+@admin_required
+def api_assistant_test():
+    """连通性测试：向当前配置的模型发一条极短请求（流式）"""
+    import ai_assistant
+    ok, msg, reply = ai_assistant.test_connection()
+    return jsonify({'status': 'success' if ok else 'error',
+                    'message': msg, 'reply': reply})
+
+
+@admin_bp.route('/api/assistant/usage')
+@login_required
+@admin_required
+def api_assistant_usage():
+    """Token 消耗面板数据：累计统计 + 最近请求记录（含 TTFT / 速度 / tokens）"""
+    import ai_assistant
+    try:
+        limit = int(request.args.get('limit', '50'))
+    except (TypeError, ValueError):
+        limit = 50
+    data = ai_assistant.get_usage(limit=limit)
+    return jsonify({'status': 'success', **data})
+
+
+@admin_bp.route('/api/assistant/usage/reset', methods=['POST'])
+@login_required
+@admin_required
+def api_assistant_usage_reset():
+    """清空 Token 消耗统计"""
+    import ai_assistant
+    ai_assistant.reset_usage()
+    add_activity_log(session['user_id'], 'admin', '清空代码助手 Token 消耗统计')
+    return jsonify({'status': 'success', **ai_assistant.get_usage()})

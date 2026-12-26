@@ -1,4 +1,24 @@
 // ==================== 全局状态 ====================
+// 训练页守卫：main.js 会被 check.html 等页面一并引入，但本文件顶层的 DOM 绑定只对训练页有效。
+// 非训练页直接返回，避免 null.addEventListener 报错（此前在测试页会抛 TypeError 并终止后续脚本）。
+if (!document.getElementById('classUploadArea')) {
+    // 非训练页：仅保留 handleLogout（页面内联按钮可能调用），其余逻辑不执行
+    async function handleLogout() {
+        if (!confirm('确定要退出登录吗？')) return;
+        try {
+            const res = await fetch('/logout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+            });
+            const data = await res.json();
+            if (data.status === 'success') window.location.href = '/login';
+            else alert('退出失败: ' + data.message);
+        } catch (e) { alert('退出失败: ' + e.message); }
+    }
+    window.handleLogout = handleLogout;
+} else {
+// 训练页逻辑整体包在块内；内联 onclick 依赖的函数显式挂到 window
+// ==================== 全局状态 ====================
 let currentType = localStorage.getItem('currentType') || 'image';
 let currentTaskId = localStorage.getItem('currentTaskId') || null;
 let statusInterval = null;
@@ -110,6 +130,10 @@ function switchLlmMode(mode) {
     document.getElementById('textParams').classList.toggle('hidden', !isGen);
     const clsCard = document.getElementById('textClsParams');
     if (clsCard) clsCard.classList.toggle('hidden', isGen);
+    // cls 模式下面向「语言分类」：隐藏 MoE/MLA 勾选与参数块
+    const moeBlock = document.getElementById('moeParams');
+    const mlaBlock = document.getElementById('mlaParams');
+    if (!isGen) { if (moeBlock) moeBlock.classList.add('hidden'); if (mlaBlock) mlaBlock.classList.add('hidden'); }
     const tipG = document.getElementById('tipTextGen');
     const tipC = document.getElementById('tipTextCls');
     if (tipG) tipG.style.display = isGen ? 'block' : 'none';
@@ -186,16 +210,26 @@ function switchType(type) {
         switchImageTask(imageTask);
     }
 
-    // 模型参数卡
+    // 模型参数卡（先统一隐藏，再按当前任务只显示对应的一张）
     hide('imageParams'); hide('textParams'); hide('multimodalParams');
+    hide('textClsParams');
     const accMetric = document.getElementById('accuracyMetric');
     if (type === 'llm') {
-        show('textParams');
-        accMetric.style.display = 'none';
-        document.getElementById('use_moe').disabled = false;
-        document.getElementById('use_mla').disabled = false;
-        if (document.getElementById('use_moe').checked) show('moeParams');
-        if (document.getElementById('use_mla').checked) show('mlaParams');
+        // 由 llmMode 决定显示「文本生成」或「语言分类」参数卡（此前条件显示导致切换 cls 后卡片消失）
+        if (llmMode === 'cls') {
+            show('textClsParams');
+            hide('textParams');
+            hide('moeParams'); hide('mlaParams');
+            document.getElementById('use_moe').disabled = true;
+            document.getElementById('use_mla').disabled = true;
+        } else {
+            show('textParams');
+            accMetric.style.display = 'none';
+            document.getElementById('use_moe').disabled = false;
+            document.getElementById('use_mla').disabled = false;
+            if (document.getElementById('use_moe').checked) show('moeParams');
+            if (document.getElementById('use_mla').checked) show('mlaParams');
+        }
     } else if (type === 'image') {
         show('imageParams');
         accMetric.style.display = 'flex';
@@ -491,8 +525,12 @@ async function loadDatasets() {
         }
         
         container.innerHTML = data.datasets.map(ds => {
-            const typeIcon = ds.type === 'image' ? '🖼️' : '📝';
-            const typeLabel = ds.type === 'image' ? '图片' : '文本';
+            const typeIcon = ds.type === 'image' ? '🖼️'
+                : ds.type === 'multimodal' ? '🧩'
+                : ds.type === 'text_cls' ? '🏷️' : '📝';
+            const typeLabel = ds.type === 'image' ? '图片'
+                : ds.type === 'multimodal' ? '多模态'
+                : ds.type === 'text_cls' ? '语言分类' : '文本';
             return `
                 <div class="dataset-item ${ds.id === selectedDatasetId ? 'selected' : ''}" 
                      onclick="selectDataset(${ds.id})">
@@ -562,8 +600,14 @@ async function startTraining() {
         const res = await fetch('/api/list_datasets');
         const data = await res.json();
         const selectedDs = data.datasets.find(d => d.id === selectedDatasetId);
-        if (selectedDs && selectedDs.type !== currentType) {
-            alert(`当前选中的是${selectedDs.type === 'image' ? '图片' : '文本'}数据集，请切换到${currentType === 'image' ? '图片' : '文本'}训练类型，或选择对应类型的数据集`);
+        // llm 分区（文本生成/语言分类）使用 text / text_cls 数据集，统一归为「文本类」
+        const isTextType = t => t === 'llm' || t === 'text' || t === 'text_cls';
+        const dsTypeOk = selectedDs && (selectedDs.type === currentType
+            || (isTextType(currentType) && isTextType(selectedDs.type))
+            || (currentType === 'multimodal' && selectedDs.type === 'multimodal'));
+        if (selectedDs && !dsTypeOk) {
+            const label = t => t === 'image' ? '图片' : t === 'multimodal' ? '多模态' : '文本';
+            alert(`当前选中的是${label(selectedDs.type)}数据集，请切换到${label(currentType)}训练类型，或选择对应类型的数据集`);
             btn.disabled = false;
             btn.textContent = '🚀 开始训练';
             return;
@@ -1106,3 +1150,63 @@ function collectAttentionPlan(scope) {
         tail: document.getElementById(attnScopeIds(scope).tail).value || null,
     };
 }
+// 把内联 onclick/onchange 使用的函数暴露到全局（块级函数声明在严格模式下不会外泄）
+if (typeof switchType === 'function') {
+    Object.assign(window, {
+        switchType, switchImageTask, switchGenSub, switchEditSub, switchLlmMode,
+        switchClsArch, confirmClassUpload, resetUploadArea, selectDataset,
+        startTraining, handleLogout, loadModels, loadDatasets,
+        initArchitectureOptions, addToAttnSequence, removeAttnItem, clearAttnSequence
+    });
+}
+}
+
+// ==================== AI 助手（assistant-widget.js）页面钩子 · 训练页 ====================
+// train 页的上下文：当前分区/架构 + 超参数 + 用户描述
+window.AiGetContext = function (page) {
+    if (page !== 'train') return {};
+    const $ = (id) => document.getElementById(id);
+    const val = (id) => ($(id) ? $(id).value : '');
+    const topic = ($('aiTrainTopic') ? $('aiTrainTopic').value.trim() : '');
+    const qEl = document.querySelector('[data-ai-bar][data-ai-page="train"] .ai-question');
+    const question = qEl ? qEl.value.trim() : '';
+    // 把当前已选的类型/架构 + 已填参数一起作为上下文，方便模型给出针对性建议
+    const ctx = [];
+    const type = (typeof currentType !== 'undefined') ? currentType : '';
+    if (type) ctx.push('训练分区: ' + type);
+    ctx.push('partition: ' + (type || 'unknown'));
+    ctx.push('learning_rate=' + val('learning_rate'));
+    ctx.push('epochs=' + val('epochs'));
+    ctx.push('batch_size=' + val('batch_size'));
+    if (type === 'image') {
+        ctx.push('model_key=' + (typeof currentImageModelKey === 'function' ? currentImageModelKey() : ''));
+        ctx.push('image_size=' + val('image_size'));
+        ctx.push('num_classes=' + val('num_classes'));
+        ctx.push('base_channels=' + val('base_channels'));
+        ctx.push('patch_size=' + val('patch_size'));
+        ctx.push('vit_d_model=' + val('vit_d_model') + ', vit_layers=' + val('vit_layers') + ', vit_heads=' + val('vit_heads'));
+        ctx.push('attention_type=' + val('vit_attn'));
+    } else if (type === 'llm') {
+        ctx.push('llm_mode=' + (typeof llmMode !== 'undefined' ? llmMode : 'gen'));
+        ctx.push('vocab_size=' + val('vocab_size'));
+        ctx.push('max_seq_len=' + val('max_seq_len'));
+        ctx.push('d_model=' + val('d_model_text') + ', layers=' + val('n_layers_text') + ', heads=' + val('n_heads_text') + ', d_ff=' + val('d_ff_text') + ', dropout=' + val('dropout_text'));
+        ctx.push('attention_type=' + val('llm_attn'));
+        ctx.push('cls: vocab_size=' + val('cls_vocab_size') + ', max_seq_len=' + val('cls_max_seq_len') + ', d_model=' + val('cls_d_model') + ', layers=' + val('cls_layers') + ', heads=' + val('cls_heads') + ', ff=' + val('cls_ff'));
+        ctx.push('use_moe=' + (($('use_moe') || {}).checked) + ', use_mla=' + (($('use_mla') || {}).checked));
+    } else {
+        ctx.push('multimodal: vocab_size=' + val('mm_vocab_size') + ', image_size=' + val('mm_image_size') + ', patch_size=' + val('mm_patch_size') + ', d_model=' + val('mm_d_model') + ', layers=' + val('mm_layers') + ', heads=' + val('mm_heads') + ', ff=' + val('mm_ff') + ', max_seq_len=' + val('mm_seq_len'));
+    }
+    return {
+        framework: type || 'image',
+        code: topic ? ('训练任务描述: ' + topic + '\n\n当前参数：\n' + ctx.join('\n')) : ('当前参数：\n' + ctx.join('\n')),
+        question: question,
+        error: ''
+    };
+};
+
+window.AiApplyCode = function (text, page) {
+    if (page !== 'train') return;
+    const el = document.getElementById('aiTrainTopic');
+    if (el) { el.value = text; el.focus(); }
+};

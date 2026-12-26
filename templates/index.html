@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="{{ url_for('static', filename='icon.ico') }}?v=1.2.1">
+    <link rel="icon" href="{{ url_for('static', filename='icon.ico') }}?v=1.3.0">
     <title>统一训练平台</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=1.2.1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=1.3.0">
 </head>
 <body>
     <canvas id="particles-canvas"></canvas>
@@ -571,6 +571,36 @@
             </div>
         </div>
 
+        <!-- AI 助手（训练页）：描述任务 → 让模型给参数建议 -->
+        <div class="card ai-train-card" id="aiTrainCard" data-ai-page="train">
+            <div class="card-header">
+                <span class="icon">🤖</span>
+                <h3>AI 助手 · 训练配置建议</h3>
+                <span class="badge ai-badge" data-ai-badge>🤖 AI 助手</span>
+            </div>
+            <p class="ai-train-hint">描述你想训练的任务（数据量、任务类型、硬件等），让 AI 给出参数建议（d_model / n_layers / learning_rate / epochs / batch_size）。</p>
+            <textarea id="aiTrainTopic" class="ai-train-input" rows="2"
+                      placeholder="例如：我有 2000 张猫狗图片（500 张每类），用显卡训练，想先用 CNN 快速跑通"></textarea>
+            <div class="ai-bar" data-ai-bar data-ai-page="train" data-configured="0">
+                <button class="ai-btn" data-ai-action="suggest_params" title="根据下方描述给出参数">🎯 参数建议</button>
+                <input type="text" class="ai-question" placeholder="或直接提问，例如：学习率设多少比较稳？">
+                <button class="ai-btn ai-btn-primary" data-ai-action="custom">提问</button>
+            </div>
+            <div class="ai-panel" data-ai-panel data-ai-page="train" style="display:none;">
+                <div class="ai-panel-head">
+                    <span data-ai-title>🤖 AI 回复</span>
+                    <span class="ai-model-tag" data-ai-model></span>
+                    <button class="tool-btn" data-ai-close title="关闭">✕</button>
+                </div>
+                <pre data-ai-answer class="ai-answer"></pre>
+                <div class="ai-stats" data-ai-stats></div>
+                <div class="ai-panel-actions">
+                    <button class="ai-btn ai-btn-primary" data-ai-apply>✅ 放入描述框</button>
+                    <button class="ai-btn" data-ai-copy>📋 复制</button>
+                </div>
+            </div>
+        </div>
+
         <!-- 开始训练按钮 -->
         <button class="btn-primary" id="startBtn" onclick="startTraining()">
             🚀 开始训练
@@ -616,7 +646,8 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/main.js') }}?v=1.2.1"></script>
-<script src="{{ url_for('static', filename='js/particles.js') }}?v=1.2.1"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}?v=1.3.0"></script>
+    <script src="{{ url_for('static', filename='js/assistant-widget.js') }}?v=1.3.0" defer></script>
+<script src="{{ url_for('static', filename='js/particles.js') }}?v=1.3.0"></script>
 </body>
 </html>

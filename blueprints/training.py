@@ -5,7 +5,8 @@ import zipfile
 import tempfile
 import base64
 from time import time
-from config import Config, IMAGE_EXTENSIONS
+from config import Config, IMAGE_EXTENSIONS, TEXT_EXTENSIONS
+from safe_zip import safe_extractall, ZipSafetyError
 from database import save_file_record, get_user_files, get_db
 from database import add_activity_log
 from state import training_tasks
@@ -32,8 +33,9 @@ def api_preview_zip():
             zip_path = os.path.join(temp_dir, 'upload.zip')
             zip_file.save(zip_path)
             
-            with zipfile.ZipFile(zip_path, 'r') as zf:
-                zf.extractall(temp_dir)
+            safe_extractall(zip_path, temp_dir)
+        except ZipSafetyError as e:
+            return jsonify({'status': 'error', 'message': f'ZIP 内容不安全：{e}'}), 400
         except Exception as e:
             return jsonify({'status': 'error', 'message': f'ZIP解压失败: {str(e)}'}), 400
         
@@ -111,16 +113,19 @@ def api_upload():
     file.save(filepath)
     
     if filename.endswith('.zip'):
-        extract_dir = os.path.join(user_upload_dir, filename.replace('.zip', ''))
-        os.makedirs(extract_dir, exist_ok=True)
+        # 每次上传使用独立目录，避免同名 zip 互相覆盖/混入旧数据
+        extract_dir = os.path.join(user_upload_dir, filename[:-4] + '_' + str(int(time() * 1000)))
         try:
-            with zipfile.ZipFile(filepath, 'r') as zf:
-                zf.extractall(extract_dir)
+            safe_extractall(filepath, extract_dir)
+        except ZipSafetyError as e:
             os.remove(filepath)
-            filepath = extract_dir
-            filename = filename.replace('.zip', '')
+            return jsonify({'status': 'error', 'message': f'ZIP 内容不安全：{e}'}), 400
         except Exception as e:
+            os.remove(filepath)
             return jsonify({'status': 'error', 'message': f'ZIP解压失败: {str(e)}'}), 400
+        os.remove(filepath)
+        filepath = extract_dir
+        filename = filename.replace('.zip', '')
     
     file_count = 0
     if os.path.isdir(filepath):
@@ -130,11 +135,13 @@ def api_upload():
                 # 多模态图文配对数据与图片数据集同样按图片文件计数
                 if train_type in ('image', 'multimodal') and ext in IMAGE_EXTENSIONS:
                     file_count += 1
-                elif train_type == 'text' and ext == '.txt':
+                elif train_type in ('text', 'text_cls') and ext in TEXT_EXTENSIONS:
                     file_count += 1
     else:
         ext = os.path.splitext(filepath)[1].lower()
-        if (train_type == 'image' and ext in IMAGE_EXTENSIONS) or (train_type == 'text' and ext == '.txt'):
+        if train_type in ('image', 'multimodal') and ext in IMAGE_EXTENSIONS:
+            file_count = 1
+        elif train_type in ('text', 'text_cls') and ext in TEXT_EXTENSIONS:
             file_count = 1
     
     file_size = os.path.getsize(filepath) if os.path.isfile(filepath) else 0
@@ -268,7 +275,8 @@ def api_list_datasets():
             continue
         sample_count = 0
         ds_type = ds['train_type']
-        if ds_type == 'image':
+        # 多模态图文配对按图片计数、语言分类按文本计数（此前漏计导致数据集在列表中消失）
+        if ds_type in ('image', 'multimodal'):
             if os.path.isdir(file_path):
                 for root, dirs, files in os.walk(file_path):
                     for f in files:
@@ -277,7 +285,7 @@ def api_list_datasets():
             else:
                 if os.path.splitext(file_path)[1].lower() in IMAGE_EXTENSIONS:
                     sample_count = 1
-        elif ds_type == 'text':
+        elif ds_type in ('text', 'text_cls'):
             if os.path.isdir(file_path):
                 for root, dirs, files in os.walk(file_path):
                     for f in files:
@@ -469,6 +477,10 @@ def api_task_status(task_id):
     """查询训练任务状态"""
     task = training_tasks.get(task_id)
     if not task:
+        return jsonify({'status': 'not_found', 'message': '任务不存在'}), 404
+    # 越权校验：任务归属其他用户时视为不存在（此前任意登录用户可查询他人任务状态与路径信息）
+    owner = task.get('user_id')
+    if owner is not None and str(owner) != str(session.get('user_id')):
         return jsonify({'status': 'not_found', 'message': '任务不存在'}), 404
 
     if task.get('status') in ('completed', 'failed', 'cancelled'):

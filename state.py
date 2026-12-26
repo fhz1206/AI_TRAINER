@@ -52,17 +52,19 @@ def _try_start_next():
         # 标记为活跃，实际启动由调用方处理
         _active_tasks.add(task_id)
         from state import training_tasks
-        training_tasks[task_id] = {
-            'status': 'queued',
-            'progress': 0,
-            'loss': None,
-            'accuracy': None,
-            'message': '⏳ 等待队列调度...',
+        # 保留训练器已写入的运行态字段（status/progress/message），只补充队列元信息
+        task = training_tasks.setdefault(task_id, {})
+        task.update({
             'queue_position': 0,
             'user_id': user_id,
             'params': params,
             'enqueue_time': enqueue_time,
-        }
+        })
+        task.setdefault('status', 'queued')
+        task.setdefault('progress', 0)
+        task.setdefault('loss', None)
+        task.setdefault('accuracy', None)
+        task.setdefault('message', '⏳ 等待队列调度...')
         # 拉起该任务在蓝图层注册的等待线程（若已注册）
         starter = _pending_starters.pop(task_id, None)
         if starter:
@@ -152,7 +154,9 @@ def cancel_task(task_id):
                 _queue.pop(i)
                 _pending_starters.pop(task_id, None)  # 取消排队任务时同步清理启动器
                 if task_id in training_tasks:
+                    _prev = training_tasks.get(task_id) or {}
                     training_tasks[task_id] = {
+                        **({'user_id': _prev['user_id']} if _prev.get('user_id') else {}),
                         'status': 'cancelled',
                         'progress': 0,
                         'loss': None,
@@ -164,7 +168,9 @@ def cancel_task(task_id):
         if task_id in _active_tasks:
             # 标记为取消，实际终止由调用方处理
             if task_id in training_tasks:
+                _prev = training_tasks.get(task_id) or {}
                 training_tasks[task_id] = {
+                    **({'user_id': _prev['user_id']} if _prev.get('user_id') else {}),
                     'status': 'cancelling',
                     'progress': 0,
                     'loss': None,
@@ -257,3 +263,15 @@ def get_bandwidth_stats():
             'default_limit_mbps': _default_bandwidth_mbps,
             'users': stats,
         }
+
+def is_over_bandwidth(user_id):
+    """只读查询：当前 1 秒窗口内该用户的速率是否已超限。
+    返回 (是否超限, 当前速率Mbps, 上限Mbps)。不追加记录（与 track_bandwidth 区分）。"""
+    now = time_now()
+    uid = str(user_id)
+    with _bandwidth_lock:
+        records = _user_bandwidth.get(uid) or []
+        total_bytes = sum(r['bytes'] for r in records if now - r['time'] <= _WINDOW_SECONDS)
+        limit = get_user_bandwidth_limit(uid)
+        current_mbps = round((total_bytes * 8) / 1e6, 2)
+        return current_mbps > limit, current_mbps, limit

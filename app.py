@@ -50,6 +50,7 @@ try:
     from blueprints.study import study_bp
     from blueprints.profile import profile_bp
     from blueprints.admin import admin_bp
+    from blueprints.assistant import assistant_bp
 
     # --------------------- 阶段6：初始化应用（85→95%） ---------------------
     print("  [6/7] 初始化应用服务...")
@@ -63,6 +64,16 @@ try:
 
     init_db()
 
+    # 上传超限（>MAX_CONTENT_LENGTH）时返回 JSON 而不是 HTML 错误页
+    from flask import jsonify as _jsonify
+    from werkzeug.exceptions import RequestEntityTooLarge as _TooLarge
+
+    @app.errorhandler(_TooLarge)
+    def _handle_too_large(e):
+        limit_mb = app.config.get('MAX_CONTENT_LENGTH', 0) // (1024 * 1024)
+        return _jsonify({'status': 'error',
+                         'message': f'上传内容超过大小限制（{limit_mb} MB）'}), 413
+
     # --------------------- 阶段7：注册路由（95→100%） ---------------------
     print("  [7/7] 注册路由...")
     app.register_blueprint(main_bp)
@@ -73,6 +84,7 @@ try:
     app.register_blueprint(study_bp)
     app.register_blueprint(profile_bp)
     app.register_blueprint(admin_bp)
+    app.register_blueprint(assistant_bp)
 
     # --------------------- 启动完成 ---------------------
     print("\n" + "="*50)

@@ -1,8 +1,11 @@
 // check.js —— 由模板 check.html 的内联脚本迁出（保持原执行顺序）
-        // 全局状态
+        // 全局状态（editor-enhance.js 通过 window 读取）
         let currentFramework = 'image';
         let selectedTestDataPath = null;
         let isRunning = false;
+        window.currentFramework = currentFramework;
+        window.isRunning = isRunning;
+        function syncFrameworkGlobals() { window.currentFramework = currentFramework; }
 
         // 测试代码模板已迁移至本地 test_templates/ 目录，经 /api/test_template/<name> 按需加载。
         // 此处仅保留 head_mode 的内置兜底文本（接口不可用时仍可离线填充）。
@@ -41,6 +44,10 @@
                 editor.value = fallbackTemplate(name);
             }
             refreshEditor();
+            // 模板切换后重置编辑历史与状态栏
+            if (window.EditorEnhance) {
+                if (window.EditorEnhance.setValue) window.EditorEnhance.setValue(editor.value);
+            }
         }
 
         // head_mode 内置兜底（完整检测代码，可直接离线运行）
@@ -237,6 +244,27 @@ else:
         }
 
         function refreshEditor(){updateLineNumbers();updateHighlight();}
+        window.refreshEditor = refreshEditor;
+
+        // ---------- 查找高亮层（由 editor-enhance.js 驱动） ----------
+        window.clearFindHighlights = function(){
+            var hl=document.getElementById('highlightLayer');
+            if(hl) hl.dataset.find='';
+        };
+        window.renderFindHighlights = function(ranges){
+            // 在 textarea 旁用一个浮层文本镜像不够准确，这里用原生选区 + 计数提示（避免破坏高亮层）
+            var count=document.getElementById('findCount');
+            if(count && ranges && ranges.length){ count.dataset.total=ranges.length; }
+        };
+        window.setErrorLine = function(line){
+            var ln=document.getElementById('lineNumbers');
+            if(!ln) return;
+            ln.querySelectorAll('.line-err').forEach(function(el){el.classList.remove('line-err');});
+            if(line && line>0){
+                var nums=ln.innerHTML.split('<br>');
+                if(nums[line-1]!==undefined){ nums[line-1]='<span class="line-err">'+nums[line-1]+'</span>'; ln.innerHTML=nums.join('<br>'); }
+            }
+        };
 
         // 页面初始化（等DOM加载完成后再执行，避免元素为null）
         document.addEventListener('DOMContentLoaded', () => {
@@ -262,6 +290,7 @@ else:
         // 框架切换逻辑
         function onFrameworkChange() {
             currentFramework = document.getElementById('frameworkSelect').value;
+            syncFrameworkGlobals();
             // 切换代码模板（按需加载，失败回退内置兜底）
             applyCodeTemplate(currentFramework);
             // 切换上传提示和卡片显示状态
@@ -322,7 +351,8 @@ else:
             };
             tip.innerHTML = conf.html;
             small.textContent = conf.small;
-            uploadCard.style.display = conf.show ? 'flex' : 'none';
+            // 卡片显示用 block（用 flex 会把标题/说明/上传区横向并排，标题被挤成竖排）
+            uploadCard.style.display = conf.show ? 'block' : 'none';
         }
 
         // 加载模型列表
@@ -452,28 +482,19 @@ else:
         }
 
         // 代码编辑器事件绑定（Tab+行号+高亮+滚动同步）
+        // 说明：键盘快捷键（Tab/撤销/查找/注释/格式化/运行）已统一迁移到 editor-enhance.js，
+        // 这里仅保留行号、高亮与滚动同步的基础刷新，避免与增强层重复处理导致 Tab 插入两次。
         function bindCodeEditor() {
             const editor = document.getElementById('testCode');
-            // Tab缩进
-            editor.addEventListener('keydown', (e) => {
-                if (e.key === 'Tab') {
-                    e.preventDefault();
-                    const start = editor.selectionStart;
-                    const end = editor.selectionEnd;
-                    editor.value = editor.value.substring(0, start) + '    ' + editor.value.substring(end);
-                    editor.selectionStart = editor.selectionEnd = start + 4;
-                    refreshEditor();
-                }
-            });
-            // 输入时刷新行号和高亮
             editor.addEventListener('input', () => { refreshEditor(); });
-            // 滚动同步
             editor.addEventListener('scroll', () => { syncScroll(); });
         }
 
         // 恢复默认代码模板
         function resetCode() {
-            applyCodeTemplate(currentFramework);
+            applyCodeTemplate(currentFramework).then(function(){
+                if (window.EditorEnhance && window.EditorEnhance.snapshot) window.EditorEnhance.snapshot();
+            });
         }
 
         // 清空结果
@@ -484,6 +505,7 @@ else:
         }
 
         // 运行测试
+        window.runTest = runTest;
         async function runTest() {
             if (isRunning) return;
             
@@ -516,6 +538,7 @@ else:
 
             // 锁定按钮
             isRunning = true;
+            window.isRunning = true;
             const runBtn = document.getElementById('runBtn');
             runBtn.disabled = true;
             runBtn.textContent = '⏳ 运行中...';
@@ -550,12 +573,20 @@ else:
                     resultHtml = `<span class="result-success">✅ 测试成功</span>\n\n`;
                     statusBadge.textContent = '成功';
                     statusBadge.style.background = '#22c55e';
+                    var errEl = document.getElementById('lastRunError');
+                    if (errEl) errEl.dataset.text = '';
                 } else {
                     resultHtml = `<span class="result-error">❌ 测试失败</span>\n`;
                     if (data.error) resultHtml += `<span class="result-error">错误信息:\n${data.error}</span>\n\n`;
                     statusBadge.textContent = '失败';
                     statusBadge.style.background = '#ef4444';
+                    // 记录错误文本，供 AI 助手「修复」使用
+                    var errCache = document.getElementById('lastRunError');
+                    if (errCache) errCache.dataset.text = (data.error || '') + '\n' + (data.output || '');
+                    var lineMatch = /第(\d+)行/.exec(data.error || data.message || '');
+                    if (lineMatch && window.setErrorLine) window.setErrorLine(parseInt(lineMatch[1], 10));
                 }
+                if (data.status === 'success' && window.setErrorLine) window.setErrorLine(0);
                 
                 // 添加输出日志
                 resultHtml += `<span class="result-info">---------- 运行日志 ----------</span>\n`;
@@ -619,6 +650,7 @@ else:
             } finally {
                 // 解锁按钮
                 isRunning = false;
+                window.isRunning = false;
                 runBtn.disabled = false;
                 runBtn.textContent = '▶️ 运行测试';
             }
@@ -656,3 +688,30 @@ function switchFrameworkTab(fw) {
     sel.value = fw;
     onFrameworkChange();   // 复用原有联动：模板切换/上传提示/模型列表
 }
+
+// ==================== 代码助手（assistant-widget.js）页面钩子 ====================
+// 说明：AI 助手 UI 与请求逻辑已统一到 static/js/assistant-widget.js，
+// 本文件只提供「上下文」与「应用答案」两个钩子。
+window.AiGetContext = function (page) {
+    if (page !== 'test') return {};
+    var ed = document.getElementById('testCode');
+    var qEl = document.getElementById('aiQuestion');
+    var errBox = document.getElementById('lastRunError');
+    var fwSel = document.getElementById('frameworkSelect');
+    return {
+        framework: (fwSel && fwSel.value) || 'image',
+        code: ed ? ed.value : '',
+        question: qEl ? qEl.value.trim() : '',
+        error: (errBox && errBox.dataset.text) ? errBox.dataset.text : ''
+    };
+};
+
+window.AiApplyCode = function (text, page) {
+    if (page !== 'test') return;
+    var ed = document.getElementById('testCode');
+    if (!ed) return;
+    ed.value = text;
+    if (ed.focus) ed.focus();
+    if (window.refreshEditor) window.refreshEditor();
+    if (window.EditorEnhance && window.EditorEnhance.snapshot) window.EditorEnhance.snapshot();
+};

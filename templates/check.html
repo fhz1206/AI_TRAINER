@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" href="{{ url_for('static', filename='icon.ico') }}?v=1.2.1">
+    <link rel="icon" href="{{ url_for('static', filename='icon.ico') }}?v=1.3.0">
     <title>模型测试平台</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=1.2.1">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/check.css') }}?v=1.2.1">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=1.3.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/check.css') }}?v=1.3.0">
 </head>
 <body>
     <canvas id="particles-canvas"></canvas>
@@ -89,18 +89,73 @@
             <div class="left-col">
                 <!-- 代码编辑区 -->
                 <div class="card">
-                    <div class="card-header">
+                    <div class="card-header editor-card-header">
                         <span class="icon">💻</span>
                         <h3>测试代码（支持自定义修改）</h3>
-                        <button class="btn-secondary" style="padding: 4px 10px; font-size: 12px; margin-left: auto;" onclick="resetCode()">↺ 恢复默认模板</button>
+                        <div class="editor-toolbar">
+                            <button class="tool-btn" id="undoBtn" onclick="editorUndo()" title="撤销 (Ctrl+Z)">↶</button>
+                            <button class="tool-btn" id="redoBtn" onclick="editorRedo()" title="重做 (Ctrl+Y)">↷</button>
+                            <button class="tool-btn" id="findBtn" onclick="toggleFindBar()" title="查找替换 (Ctrl+F)">🔍</button>
+                            <button class="tool-btn" id="fmtBtn" onclick="formatEditorTab()" title="选中区域缩进 / 整篇美化 (Shift+Alt+F)">≡</button>
+                            <button class="btn-secondary" style="padding: 4px 10px; font-size: 12px;" onclick="resetCode()">↺ 恢复默认模板</button>
+                        </div>
+                    </div>
+                    <!-- 查找替换条（Ctrl+F 打开） -->
+                    <div class="find-bar" id="findBar" style="display:none;">
+                        <input type="text" id="findInput" placeholder="查找… (Enter 下一个)" oninput="doFind(false)" onkeydown="onFindKey(event)">
+                        <input type="text" id="replaceInput" placeholder="替换为…">
+                        <button class="tool-btn" onclick="doFind(true)">下一个</button>
+                        <button class="tool-btn" onclick="doReplaceOne()">替换</button>
+                        <button class="tool-btn" onclick="doReplaceAll()">全部替换</button>
+                        <span class="find-count" id="findCount"></span>
+                        <button class="tool-btn" onclick="toggleFindBar(false)" title="关闭">✕</button>
+                    </div>
+                    <!-- 编辑器工具条：AI 助手按钮（由 assistant-widget.js 统一管理，训练页/测试页共用） -->
+                    <div class="ai-bar" id="aiBar" data-ai-bar data-ai-page="test" data-configured="0">
+                        <span class="ai-badge" id="aiBadge" data-ai-badge>🤖 AI 助手</span>
+                        <button class="ai-btn" id="aiExplainBtn" data-ai-action="explain" title="让模型解释当前代码">📖 解释</button>
+                        <button class="ai-btn" id="aiFixBtn" data-ai-action="fix" title="根据上次运行错误修复代码">🛠️ 修复</button>
+                        <button class="ai-btn" id="aiCompleteBtn" data-ai-action="complete" title="补全当前代码">✨ 补全</button>
+                        <button class="ai-btn" id="aiOptimizeBtn" data-ai-action="optimize" title="优化代码质量">⚡ 优化</button>
+                        <span class="ai-attach" data-ai-attach-wrap style="display:none;" title="附加图片（需管理员开启多模态且模型支持图片输入）">
+                            <label class="ai-attach-btn">
+                                <input type="file" accept="image/*" data-ai-image style="display:none;">
+                                🖼 附图
+                            </label>
+                            <span class="ai-attach-name" data-ai-attach-name></span>
+                            <button type="button" class="ai-attach-clear" data-ai-attach-clear title="移除附图">✕</button>
+                        </span>
+                        <input type="text" id="aiQuestion" class="ai-question" placeholder="向 AI 提问，例如：为什么要做归一化？">
+                        <button class="ai-btn ai-btn-primary" id="aiAskBtn" data-ai-action="custom">提问</button>
                     </div>
                     <div class="editor-wrapper">
                         <div class="editor-container">
                             <div class="line-numbers" id="lineNumbers">1</div>
-                            <textarea id="testCode" class="code-editor" spellcheck="false"></textarea>
+                            <textarea id="testCode" class="code-editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" wrap="off"></textarea>
                         </div>
                         <div class="highlight-layer" id="highlightLayer"></div>
+                        <div class="current-line" id="currentLine"></div>
                     </div>
+                    <div class="editor-statusbar">
+                        <span id="cursorPos">行 1, 列 1</span>
+                        <span id="codeStats">0 字符 · 0 行</span>
+                        <span class="status-hint">Tab 缩进 · Ctrl+F 查找 · Ctrl+/ 注释 · Ctrl+Enter 运行</span>
+                    </div>
+                    <!-- AI 助手回复面板 -->
+                    <div class="ai-panel" id="aiPanel" data-ai-panel data-ai-page="test" style="display:none;">
+                        <div class="ai-panel-head">
+                            <span id="aiPanelTitle" data-ai-title>🤖 AI 回复</span>
+                            <span class="ai-model-tag" id="aiModelTag" data-ai-model></span>
+                            <button class="tool-btn" data-ai-close title="关闭">✕</button>
+                        </div>
+                        <pre id="aiAnswer" data-ai-answer class="ai-answer"></pre>
+                        <div class="ai-stats" data-ai-stats></div>
+                        <div class="ai-panel-actions">
+                            <button class="ai-btn ai-btn-primary" id="aiApplyBtn" data-ai-apply>✅ 应用到编辑器</button>
+                            <button class="ai-btn" id="aiCopyBtn" data-ai-copy>📋 复制</button>
+                        </div>
+                    </div>
+                    <div id="lastRunError" style="display:none;"></div>
                     <div class="test-actions">
                         <button class="btn-run" id="runBtn" onclick="runTest()">▶️ 运行测试</button>
                         <button class="btn-secondary" onclick="clearResult()">🗑️ 清空结果</button>
@@ -146,8 +201,10 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/main.js') }}?v=1.2.1"></script>
-    <script src="{{ url_for('static', filename='js/check.js') }}?v=1.2.1" defer></script>
-<script src="{{ url_for('static', filename='js/particles.js') }}?v=1.2.1"></script>
+    <script src="{{ url_for('static', filename='js/main.js') }}?v=1.3.0"></script>
+    <script src="{{ url_for('static', filename='js/check.js') }}?v=1.3.0" defer></script>
+    <script src="{{ url_for('static', filename='js/editor-enhance.js') }}?v=1.3.0" defer></script>
+    <script src="{{ url_for('static', filename='js/assistant-widget.js') }}?v=1.3.0" defer></script>
+<script src="{{ url_for('static', filename='js/particles.js') }}?v=1.3.0"></script>
 </body>
 </html>

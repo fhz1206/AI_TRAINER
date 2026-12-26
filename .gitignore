@@ -27,6 +27,7 @@ test_data/
 output/
 *.atomcode/
 .gitignore
+# 运行时生成（含管理员保存的代码助手配置 instance/assistant_config.json，含 API Key，切勿提交）
 instance/
 # 临时资源
 tokenizer/*.json

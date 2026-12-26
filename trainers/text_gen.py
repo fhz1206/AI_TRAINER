@@ -33,6 +33,7 @@ def train_text_model(user_id, task_id, model_params, train_params, training_task
         print(f"训练参数: {train_params}")
 
         training_tasks[task_id] = {
+            'user_id': str(user_id),
             'status': 'running', 'progress': 0, 'loss': None,
             'ppl': None, 'message': '🔄 初始化训练线程...'
         }

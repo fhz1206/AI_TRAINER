@@ -52,14 +52,40 @@ def init_app_logger(app):
     return logger
 
 
+# 带宽超限时仍放行的路径（训练状态轮询等高频小请求，避免误伤）
+_BANDWIDTH_EXEMPT_PREFIXES = ('/static/', '/api/task_status/', '/api/queue', '/admin/api/monitor',
+                              '/admin/api/queue')
+
+
 def _log_before_request():
-    """请求开始：只记录时间戳与请求大小，绝不缓冲请求体"""
+    """请求开始：只记录时间戳与请求大小，绝不缓冲请求体。
+
+    同时做带宽准入：上一窗口内该用户速率已超限时，对非豁免路径返回 429，
+    使管理端「带宽限制」真正生效（此前只设置响应头、不拦截）。
+    """
     request._log_start_time = time.time()
     try:
         # content_length 直接来自请求头，无需将请求体读入内存
         request._log_req_bytes = request.content_length or 0
     except Exception:
         request._log_req_bytes = 0
+
+    try:
+        uid = session.get('user_id')
+        if uid and not any(request.path.startswith(p) for p in _BANDWIDTH_EXEMPT_PREFIXES):
+            from state import is_over_bandwidth
+            exceeded, rate, limit = is_over_bandwidth(uid)
+            if exceeded:
+                from flask import jsonify
+                resp = jsonify({'status': 'error',
+                                'message': f'请求过于频繁：当前 {rate} Mbps 超过带宽上限 {limit} Mbps，请稍后重试'})
+                resp.status_code = 429
+                resp.headers['Retry-After'] = '1'
+                resp.headers['X-RateLimit-Limit'] = str(limit)
+                resp.headers['X-RateLimit-Remaining'] = '0'
+                return resp
+    except Exception:
+        pass
 
 
 def _safe_response_size(response):
